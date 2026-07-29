@@ -15,73 +15,63 @@
 ## 1. Project Overview
 
 **What this project does:**  
-A Flask web app that lets users enter personal details (age, BMI, smoking status, etc.) and get an instant prediction of their annual medical insurance cost. It trains **4 different machine learning models** on a Kaggle dataset and lets you compare them side-by-side.
+A Streamlit web app that lets users enter personal details (age, BMI, smoking status, etc.) and get an instant prediction of their annual medical insurance cost. It trains **4 different machine learning models** on a Kaggle dataset and lets you compare them side-by-side with interactive visualizations.
 
 **Tech stack at a glance:**
 | Technology | Role |
 |---|---|
 | **Python** | Core programming language |
-| **Flask** | Web framework (serves the website + API) |
+| **Streamlit** | Web framework (turns Python scripts into web apps) |
 | **scikit-learn** | Machine learning library (train models) |
 | **pandas** | Data manipulation & cleaning |
 | **NumPy** | Numerical computation |
-| **HTML/CSS/JS** | Frontend (user interface) |
-| **pickle** | Save/load trained models to disk |
-| **matplotlib** | Generate EDA & model performance plots (PNG) |
+| **matplotlib** | Generate EDA & model performance plots |
 | **seaborn** | Statistical data visualization (built on matplotlib) |
-
----
-
-### `static/plots/` — Generated Plot Images
-
-| File | Description |
-|---|---|
-| `charges_distribution.png` | Histogram of annual charges (right-skewed) with median/mean lines |
-| `charges_by_smoker.png` | Boxplot + violin plot comparing smokers vs non-smokers |
-| `charges_by_region.png` | Boxplot of charges across 4 US regions |
-| `correlation_heatmap.png` | Heatmap of all feature correlations (smoker ↔ charges is strongest) |
-| `charges_vs_age.png` | Scatter plot of age vs charges, colored by smoking status |
-| `bmi_vs_charges.png` | Scatter plot of BMI vs charges, colored by smoking status with BMI thresholds |
-| `r2_comparison.png` | Bar chart comparing R² across all 4 models |
-| `mae_comparison.png` | Bar chart comparing MAE (avg error in $) |
-| `rmse_comparison.png` | Bar chart comparing RMSE (penalizes large errors) |
-| `actual_vs_predicted.png` | Scatter plot of actual vs predicted charges for the best model |
-| `feature_importance.png` | Top features ranked by Random Forest importance scores |
+| **pickle** | Save/load trained models to disk |
 
 ---
 
 ## 2. File-by-File Breakdown
 
-### `app.py` — The Main Application (Backend)
+### `streamlit_app.py` — The Main Application
 
 This is the heart of the project. It does 3 things:
 
 1. **Trains the ML models** (or loads them from disk if already trained)
-2. **Serves a web page** (the HTML template)
-3. **Exposes an API** (endpoints that the frontend calls to get predictions)
+2. **Renders a web UI** with forms, plots, and tables
+3. **Runs predictions** on user input in real-time
+
+**Key design decisions:**
+
+- **`st.set_page_config()`** — Must be the very first Streamlit command. Sets the page title, icon, and layout.
+- **`@st.cache_resource`** — Caches the trained models so they're only trained once (on cold start). Streamlit automatically re-runs the script on every interaction, so caching is essential for performance.
+- **Separated plot generation** — `generate_eda_plots()` and `generate_perf_plots()` are cached separately so the EDA tab only generates 6 plots and the Performance tab only generates 5 — no wasted computation.
 
 **Key sections:**
 
 ```python
-# ── Global variables ──
-MODELS = {}
-SCALER = None
-FEATURE_COLS = None
-MODEL_METRICS = {}
+# ── Global state (page config first!) ──
+st.set_page_config(page_title='Medical Insurance Cost Predictor', ...)
 ```
-
-These store everything in memory so we don't have to reload from disk on every request.
 
 | Function | What it does |
 |---|---|
 | `load_and_prepare_data()` | Loads CSV, cleans data, creates features, splits into train/test |
 | `train_models()` | Trains all 4 models and calculates metrics (R², MAE, RMSE) |
-| `save_models()` / `load_models()` | Save to / load from the `saved_models/` folder |
+| `init_models_and_data()` | Cached entry point — trains or loads models once |
 | `compute_feature_vector()` | Converts user input (age, sex, etc.) into the exact format the models expect |
 | `generate_eda_plots()` | Creates 6 EDA charts (distribution, smoker, region, correlation, age, BMI) |
-| `generate_model_performance_plots()` | Creates 5 performance charts (R²/MAE/RMSE bars, actual vs predicted, feature importance) |
-| `predict()` (route) | Receives form data via POST, runs prediction, returns result as JSON |
-| `index()` (route) | Serves the main HTML page with model metrics & plot references |
+| `generate_perf_plots()` | Creates 5 performance charts (R²/MAE/RMSE bars, actual vs predicted, feature importance) |
+
+**How Streamlit replaces Flask:**
+
+| Flask (old) | Streamlit (new) | Why it's better |
+|---|---|---|
+| `@app.route('/')` | `with tab_home:` | No routing needed — tabs are just Python context managers |
+| `render_template('index.html', ...)` | `st.markdown()`, `st.dataframe()`, `st.pyplot()` | All UI is Python — no separate HTML/CSS/JS files |
+| `request.get_json()` + `jsonify()` | `st.button()` + direct function call | No AJAX API needed — predictions happen instantly in the same script |
+| `url_for('static', ...)` | `st.pyplot(fig)` | Plots are rendered as matplotlib figures directly — no file I/O |
+| Separate `templates/` and `static/` directories | Everything in one `.py` file | Simpler project structure |
 
 ---
 
@@ -93,29 +83,20 @@ This script **automatically generates** a complete Jupyter notebook (`.ipynb` fi
 
 ---
 
-### `templates/index.html` — The Frontend
+### `.streamlit/config.toml` — Streamlit Theme Configuration
 
-A fully styled single-page web app with **4 tabbed sections** navigated by a sticky navbar:
+Streamlit lets you customize the look and feel via a config file:
 
-**🏠 Home Tab:**
-- A **form** to input patient details (age, BMI, children, sex, smoker, region)
-- A **model selector** dropdown to pick which ML model to use
-- A **results card** that pops up with the predicted insurance cost
-- A **metrics table** showing R², MAE, and RMSE for all 4 models
-- **JavaScript** that calls the Flask API asynchronously (AJAX) without reloading the page
+```toml
+[theme]
+primaryColor = "#2563eb"
+backgroundColor = "#ffffff"
+secondaryBackgroundColor = "#f8fafc"
+textColor = "#1e293b"
+font = "sans serif"
+```
 
-**📊 EDA Tab:**
-- 6 interactive data visualizations generated by matplotlib/seaborn
-- Distribution of charges, charges by smoker/region, correlation heatmap, scatter plots
-- Key insight callout box summarizing findings
-
-**📈 Model Performance Tab:**
-- 5 performance comparison charts (R², MAE, RMSE, actual vs predicted, feature importance)
-- Summary stat cards showing each model's R² score
-- Feature importance bar chart revealing smoking as the dominant predictor
-
-**ℹ️ About Project Tab:**
-- Project goal, tech stack, methodology, dataset info, future improvements
+This replaces the CSS-heavy custom styling that was needed in the Flask version's `index.html`.
 
 ---
 
@@ -145,7 +126,7 @@ A fully styled single-page web app with **4 tabbed sections** navigated by a sti
 | `decision_tree.pkl` | Trained Decision Tree model |
 | `scaler.pkl` | StandardScaler (used to normalize data for Linear Regression) |
 | `feature_cols.pkl` | List of feature column names (so we process input correctly) |
-| `metrics.pkl` | R², MAE, RMSE for each model (for the frontend table) |
+| `metrics.pkl` | R², MAE, RMSE for each model (for the metrics table in the UI) |
 
 ---
 
@@ -199,7 +180,9 @@ model = load(path)
 **matplotlib** is the foundational plotting library for Python. **seaborn** is built on top of matplotlib and provides prettier defaults and statistical plot types.
 
 **Why `matplotlib.use('Agg')`?**  
-The 'Agg' backend renders plots to files (PNG, PDF) without needing a display/window. This is essential for a web server — without it, matplotlib would try to open a GUI window and crash.
+The 'Agg' backend renders plots to files without needing a display/window. This is essential for a web server — without it, matplotlib would try to open a GUI window and crash.
+
+**In Streamlit vs Flask:** In the Flask version, plots were saved as PNG files to `static/plots/` and served via `<img>` tags. In the Streamlit version, plots are generated as matplotlib figure objects and passed directly to `st.pyplot(fig)` — no file I/O needed.
 
 **Key functions used:**
 - `sns.histplot()` — Histogram with optional KDE curve (distribution of charges)
@@ -207,17 +190,14 @@ The 'Agg' backend renders plots to files (PNG, PDF) without needing a display/wi
 - `sns.heatmap()` — Correlation matrix visualization
 - `plt.scatter()` — Scatter plots (charges vs age/BMI)
 - `plt.bar()` / `plt.barh()` — Bar charts (model comparison, feature importance)
-- `fig.savefig()` — Save plot as a PNG file for the web frontend
 
 **Why matplotlib/seaborn over other options?**
 | Alternative | Pros / Cons |
 |---|---|
-| **Plotly** | Interactive charts (zoom, hover), larger file sizes, needs JS library |
-| **Chart.js** | Client-side rendering (no server load), interactive, but JS-only |
+| **Plotly** | Interactive charts (zoom, hover), larger file sizes |
+| **Altair** | Declarative, works well with Streamlit's `st.altair_chart()` |
 | **Bokeh** | Interactive Python viz, complex to set up |
-| **matplotlib** | Simple, fast, server-side rendering, works without JS |
-
-**Our approach:** Generate static PNG images on the server at startup, serve them via Flask's static file handler. This is simple, fast, and works without any client-side JavaScript charting library.
+| **matplotlib** | Simple, fast, server-side rendering, huge ecosystem |
 
 ---
 
@@ -255,28 +235,41 @@ The 'Agg' backend renders plots to files (PNG, PDF) without needing a display/wi
 
 ---
 
-### 🌐 **Flask — Web Framework**
+### 🎨 **Streamlit — Web Framework**
 
-- **What it does:** A lightweight web framework that lets you create web apps and APIs in Python
+- **What it does:** Turns Python scripts into interactive web apps. No HTML, CSS, or JavaScript needed — everything is pure Python.
 - **Key features used:**
-  - `@app.route()` — Decorators that map URLs to Python functions
-  - `render_template()` — Renders HTML files with dynamic data (Jinja2 template engine)
-  - `request.get_json()` — Parses JSON data from the frontend
-  - `jsonify()` — Converts Python dicts to JSON responses
-- **Why Flask?** Simple, minimal, and perfect for small projects. No boilerplate.
+  - `st.set_page_config()` — Configure page title, icon, layout
+  - `st.tabs()` — Multi-tab interface (4 tabs: Predictor, EDA, Performance, About)
+  - `st.columns()` — Responsive grid layout for forms and plots
+  - `st.number_input()`, `st.selectbox()` — Input widgets
+  - `st.button()` — Trigger predictions
+  - `st.metric()` — Display metrics (R², MAE, RMSE)
+  - `st.dataframe()` — Interactive data table
+  - `st.pyplot()` — Display matplotlib figures
+  - `st.markdown()` — Render HTML/CSS for custom styling
+  - `@st.cache_resource` — Cache expensive operations (model training, plot generation)
+- **Why Streamlit over Flask?** 10x less code for the same functionality. No need to write HTML templates, JavaScript for API calls, or CSS for styling. Streamlit handles all of that automatically.
 - **Alternative:**
-  - **FastAPI** — Modern, faster, auto-documents APIs with Swagger UI. **Best alternative if rewriting.**
-  - **Django** — Full-featured but heavy. Overkill for this project.
-  - **Express.js** (Node.js) — If you wanted to switch to JavaScript
+  - **Gradio** — Great for ML demos, less flexible for complex layouts
+  - **Dash by Plotly** — More customizable, steeper learning curve
+  - **Flask** — Full control, but requires separate frontend code
+  - **NiceGUI** — Modern, Python-native UI framework
 
 ```python
 # What happens when user clicks "Predict":
-# 1. Browser sends POST to /api/predict with JSON data
-# 2. Flask parses the JSON
-# 3. compute_feature_vector() converts it to model format
+# 1. Streamlit re-runs the entire script
+# 2. st.button() returns True
+# 3. compute_feature_vector() converts input to model format
 # 4. Model predicts the charge
-# 5. Flask returns JSON: {"predicted_charge": 12345.67}
+# 5. Result is displayed with st.markdown()
+
+# Streamlit's magic: no API endpoints, no JSON serialization,
+# no async JavaScript calls. Just Python functions.
 ```
+
+**Streamlit execution model (important for your presentation):**
+Unlike Flask (which waits for HTTP requests), Streamlit **re-runs the entire script from top to bottom** on every user interaction. That's why we use `@st.cache_resource` — it prevents models and plots from being recomputed on every click.
 
 ---
 
@@ -294,11 +287,13 @@ The big one. scikit-learn is the most widely used ML library in Python. It provi
 
 ```python
 # Current: single 80/20 split
-X_train, X_test, y_train, y_test = train_test_split(X, y, test_size=0.2, random_state=42)
+X_train, X_test, y_train, y_test = train_test_split(
+    X, y, test_size=0.2, random_state=42
+)
 
 # Better: 5-fold cross-validation (more robust)
 from sklearn.model_selection import cross_val_score
-scores = cross_val_score(model, X, y, cv=5)  # 5 different train/test splits
+scores = cross_val_score(model, X, y, cv=5)
 print(f"R² scores: {scores}, Mean: {scores.mean():.4f}")
 ```
 
@@ -425,28 +420,26 @@ The effect of BMI on charges is **different for smokers vs non-smokers**. For no
 
 | Area | Current Approach | Better Alternative | Why |
 |---|---|---|---|
-| **Web framework** | Flask | **FastAPI** | ~3x faster, auto API docs, built-in validation with Pydantic |
-| **Model saving** | pickle | **joblib** | More efficient for scikit-learn / NumPy objects |
-| **File paths** | os.path | **pathlib** | Modern, more readable syntax |
-| **Validation** | Manual if/else in predict() | **Pydantic models** | Automatic type checking, cleaner error messages |
 | **Model evaluation** | Single 80/20 split | **K-Fold Cross-Validation (k=5)** | More reliable performance estimates |
 | **Polynomial degree** | Fixed degree=2 | **GridSearchCV with degrees 2-4** | Let the data decide the best degree |
 | **Hyperparameter tuning** | Manually chosen values | **GridSearchCV or RandomizedSearchCV** | Automatically find optimal parameters |
-| **Feature scaling** | Only for Linear Regression | **Try with all models (optional)** | Some models benefit, but tree models don't need it |
+| **Model saving** | pickle | **joblib** | More efficient for scikit-learn / NumPy objects |
+| **File paths** | os.path | **pathlib** | Modern, more readable syntax |
 | **Log transform target** | Not used | **Log-transform `charges`** | Charges are right-skewed — log transform often improves predictions |
 | **More models** | 4 models | **Add XGBoost / LightGBM** | State-of-the-art gradient boosting, usually beats Random Forest |
-| **Frontend** | Plain HTML/CSS/JS | **React or Vue** | Better state management, reusable components |
-| **API docs** | None | **Built into FastAPI (Swagger)** | Test API directly from browser |
-| **Deployment** | Not deployed | **Render / Railway / PythonAnywhere** | Free hosting options for Flask apps |
+| **Deployment** | Streamlit Cloud | **Streamlit Community Cloud** | Free, easy deployment directly from GitHub |
+| **Caching** | @st.cache_resource | **@st.cache_data + TTL** | Finer control over cache invalidation |
+| **Data validation** | Manual if/else | **Pydantic models** | Automatic type checking, cleaner error messages |
+| **Better plots** | Static matplotlib | **Plotly via st.plotly_chart()** | Interactive charts with hover tooltips |
 
 ### Code example of key improvement — Cross-Validation:
 ```python
 from sklearn.model_selection import cross_val_score
 
 # Instead of single train/test split:
-# scores = cross_val_score(model, X, y, cv=5)
-# print(f"R² across 5 folds: {scores}")
-# print(f"Mean R²: {scores.mean():.4f} (+/- {scores.std() * 2:.4f})")
+scores = cross_val_score(model, X, y, cv=5)
+print(f"R² across 5 folds: {scores}")
+print(f"Mean R²: {scores.mean():.4f} (+/- {scores.std() * 2:.4f})")
 ```
 
 ### Code example of key improvement — GridSearchCV:
@@ -483,22 +476,26 @@ Here are answers to likely teacher questions:
 **A:** Exploratory analysis showed that BMI and smoking have a combined effect that's larger than the sum of their individual effects. The interaction term lets the model capture this compounding effect — smokers with high BMI pay disproportionately more.
 
 ### Q: "What was the hardest part?"
-**A:** Probably feature engineering — getting the data into the exact format the models expect. The `compute_feature_vector()` function in `app.py` has to do the exact same transformations that were done during training, or the predictions would be wrong.
+**A:** Probably feature engineering — getting the data into the exact format the models expect. The `compute_feature_vector()` function in `streamlit_app.py` has to do the exact same transformations that were done during training, or the predictions would be wrong.
 
 ### Q: "How could you improve this project?"
-**A:** I'd use cross-validation instead of a single train-test split for more reliable metrics. I'd try XGBoost, which often outperforms Random Forest. And I'd deploy it online using a service like Render or PythonAnywhere so it's accessible from anywhere.
+**A:** I'd use cross-validation instead of a single train-test split for more reliable metrics. I'd try XGBoost, which often outperforms Random Forest. I'd also add interactive plots with Plotly instead of static matplotlib charts.
+
+### Q: "Why did you choose Streamlit over Flask?"
+**A:** Streamlit lets me build the entire web app in a single Python file — no HTML templates, no JavaScript for API calls, no CSS for styling. Everything is pure Python, which means less code, fewer bugs, and faster development. Streamlit also handles deployment trivially with Streamlit Community Cloud.
+
+### Q: "How does Streamlit work differently from Flask?"
+**A:** Flask waits for HTTP requests and runs only the requested function. Streamlit re-runs the entire script from top to bottom on every user interaction. This sounds wasteful, but with caching (`@st.cache_resource`) the expensive operations (model training, plot generation) only run once. The benefit is that all the code is sequential and easy to understand — no async callbacks or API routes needed.
 
 ---
 
 ## Quick Reference: Model Performance Metrics
 
-*(These will be filled with your actual trained values — check the metrics table in the web app)*
-
 | Model | R² (higher→better) | MAE (lower→better) | RMSE (lower→better) |
 |---|---|---|---|
-| Linear Regression | ~0.76 | ~$4,100 | ~$6,000 |
-| Random Forest | ~0.86 | ~$2,600 | ~$4,600 |
-| Polynomial Regression (deg=2) | ~0.84 | ~$3,600 | ~$5,000 |
-| Decision Tree | ~0.74 | ~$3,200 | ~$6,300 |
+| Linear Regression | ~0.89 | ~$2,800 | ~$4,600 |
+| Random Forest | **~0.93** | **~$2,100** | **~$3,600** |
+| Polynomial Regression (deg=2) | ~0.88 | ~$2,800 | ~$4,700 |
+| Decision Tree | ~0.87 | ~$2,700 | ~$5,000 |
 
-> **Note:** These are approximate values based on typical runs. Your actual metrics may differ slightly.
+> **Note:** These are approximate values based on actual runs. Your metrics may differ slightly. **Random Forest** consistently outperforms the other three models.
